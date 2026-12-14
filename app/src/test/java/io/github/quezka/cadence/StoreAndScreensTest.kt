@@ -212,6 +212,21 @@ class StoreAndScreensTest {
         compose.onNodeWithText("Finish").assertIsDisplayed()
     }
 
+    @Test fun emptyPagesOfferTheNextStep() {
+        val s = store()
+        compose.setContent { CadenceTheme { CadenceRoot(s) } }
+        compose.onNodeWithText("New routine").assertIsDisplayed()
+        shoot("train_empty")
+        compose.onNodeWithText("History").performClick()
+        compose.onNodeWithText("Go to Train").assertIsDisplayed()
+        shoot("history_empty")
+        compose.onNodeWithText("Stats").performClick()
+        compose.onNodeWithText("Go to Train").performClick()
+        compose.onNodeWithContentDescription("Start a workout").performClick()
+        compose.onNodeWithText("Add exercise").assertIsDisplayed()
+        shoot("workout_empty")
+    }
+
     @Test @Config(qualifiers = "w400dp-h860dp-night-xxhdpi") fun everyPageIsDarkInTheDarkTheme() {
         val s = store()
         val w = s.start("A"); s.updateSet(s.addSet(w, bench(s), 50000, 5), 50000, 5, true); s.finish(w)

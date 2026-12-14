@@ -217,4 +217,13 @@
     <string name="reps_minus">−1 повт.</string>
     <string name="reps_plus">+1 повт.</string>
     <string name="repeat_last">Повторить прошлую тренировку</string>
+    <string name="more_options">Ещё</string>
+    <string name="started_on">Начата %1$s</string>
+    <string name="go_train">К тренировкам</string>
+    <string name="routine_needs">Чтобы сохранить, введите название и добавьте хотя бы одно упражнение.</string>
+    <string name="routine_empty">Выберите упражнения для этой программы.</string>
+    <string name="one_rep">1 повт.</string>
+    <string name="kg_minus">Убрать 2,5 кг</string>
+    <string name="kg_plus">Добавить 2,5 кг</string>
+    <string name="body_wrong">Введите вес в кг, например 72,5.</string>
 </resources>

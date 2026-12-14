@@ -33,6 +33,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import io.github.quezka.cadence.R
 import io.github.quezka.cadence.domain.Exercise
 import io.github.quezka.cadence.domain.Muscle
@@ -127,8 +135,31 @@ fun Panel(title: String? = null, modifier: Modifier = Modifier, content: @Compos
     }
 }
 
+/** Small print under a value; [strong] = advice to act on (full contrast). */
 @Composable
-fun Hint(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+fun Hint(text: String, strong: Boolean = false) = Text(text, style = MaterialTheme.typography.bodyLarge,
+    color = if (strong) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+    fontWeight = if (strong) FontWeight.SemiBold else null)
+
+/** Nothing here yet: icon + one line + the action that fills it. */
+@Composable
+fun EmptyState(icon: ImageVector, text: String, action: String? = null, modifier: Modifier = Modifier, onAction: () -> Unit = {}) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Icon(icon, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(text, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+        if (action != null) FilledTonalButton(onClick = onAction, Modifier.heightIn(min = 48.dp)) {
+            Text(action, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/** Lets a full-width row (chips) run past the list's side padding, so a cut chip reads as "scroll". */
+fun Modifier.bleed(horizontal: Dp): Modifier = layout { m, c ->
+    val px = horizontal.roundToPx()
+    val p = m.measure(c.copy(minWidth = c.minWidth + 2 * px, maxWidth = c.maxWidth + 2 * px))
+    layout(p.width - 2 * px, p.height) { p.place(-px, 0) }
+}
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
@@ -141,7 +172,7 @@ fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
     Card(modifier, shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = Glass.surface()), border = Glass.edge()) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
-            Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(label, style = MaterialTheme.typography.labelLarge)
             AnimatedContent(value, transitionSpec = {
                 (slideInVertically { it } + fadeIn()).togetherWith(slideOutVertically { -it } + fadeOut())
             }, label = "number") {
@@ -153,18 +184,18 @@ fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
 
 /** The row of a list: a card with a stripe of colour, like the agenda in Quire. */
 @Composable
-fun ListCard(title: String, meta: String, stripe: Color, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
+fun ListCard(title: String, meta: String?, stripe: Color, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
     val source = remember { MutableInteractionSource() }
     Card(colors = CardDefaults.cardColors(containerColor = Glass.surface()), border = Glass.edge(),
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().pressScale(source).then(
             if (onClick != null) Modifier.clickable(source, null, onClick = onClick) else Modifier)) {
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(4.dp).height(40.dp).background(stripe, RoundedCornerShape(2.dp)))
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(4.dp).height(if (meta == null) 28.dp else 40.dp).background(stripe, RoundedCornerShape(2.dp)))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (meta != null) Text(meta, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             trailing()
@@ -183,6 +214,9 @@ fun muscleColor(m: Muscle?): Color = Color(when (m) {
     Muscle.CARDIO -> 0xFF30A46C
     else -> 0xFF8D8D94
 })
+
+/** Elapsed time; past a day = a forgotten workout -> no huge hour count, caller shows the start date. */
+const val DAY_SECONDS = 86_400L
 
 fun clock(seconds: Long): String = if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
     else "%d:%02d".format(seconds / 60, seconds % 60)

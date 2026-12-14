@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.horizontalScroll
@@ -42,7 +44,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -80,6 +82,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -177,8 +181,8 @@ private fun Home(store: GymStore, exercises: List<Exercise>, version: Int, tab: 
             AnimatedContent(tab, transitionSpec = { Motion.tabs() }, label = "tab") { shown ->
                 when (shown) {
                     Tab.TRAIN -> TrainTab(store, exercises, version, open, newRoutine, editRoutine, settings)
-                    Tab.HISTORY -> HistoryTab(store, exercises, version, openPast)
-                    Tab.STATS -> StatsTab(store, exercises, version)
+                    Tab.HISTORY -> HistoryTab(store, exercises, version, openPast) { pick(Tab.TRAIN) }
+                    Tab.STATS -> StatsTab(store, exercises, version) { pick(Tab.TRAIN) }
                     Tab.EXERCISES -> ExercisesTab(store, exercises, openExercise)
                 }
             }
@@ -247,25 +251,35 @@ TopAppBar(title = { Text(stringResource(R.string.app_name)) }, actions = {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SectionTitle(stringResource(R.string.routines), Modifier.weight(1f))
-                        TextButton(onClick = addRoutine) { Text(stringResource(R.string.new_routine)) }
+                        // empty -> action lives in EmptyState, no twin button
+                        if (routines.isNotEmpty()) TextButton(onClick = addRoutine, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.new_routine)) }
                     }
                 }
-                if (routines.isEmpty()) item { Hint(stringResource(R.string.no_routines)) }
+                if (routines.isEmpty()) item {
+                    EmptyState(Icons.AutoMirrored.Filled.List, stringResource(R.string.no_routines), stringResource(R.string.new_routine), onAction = addRoutine)
+                }
                 items(routines, key = { it.id }) { r ->
                     ListCard(r.name, pluralStringResource(R.plurals.exercises_count, r.items.size, r.items.size),
                         muscleColor(r.items.firstOrNull()?.let { muscles[it.exerciseId] }), { editRoutine(r.id) }) {
                         IconButton(onClick = { store.duplicateRoutine(r, copy.format(r.name)) }) { Icon(Icons.Filled.ContentCopy, stringResource(R.string.duplicate)) }
-                        FilledIconButton(onClick = { open(store.start(r.name, r)) }, enabled = active == null) {
+                        // one workout at a time: hide Play, no grey disabled button <- reads as broken
+                        if (active == null) FilledIconButton(onClick = { open(store.start(r.name, r)) }, Modifier.size(48.dp)) {
                             Icon(Icons.Filled.PlayArrow, stringResource(R.string.start))
                         }
                     }
                 }
+                // fill the page: weekly volume (same chart as Stats)
+                if (history.isNotEmpty()) item {
+                    Panel(stringResource(R.string.volume_weeks), Modifier.padding(top = 8.dp)) { WeekBars(Gym.weeklyVolume(history, today)) }
+                }
             }
         }
-        if (active == null) FloatingActionButton(onClick = { open(store.start(freeName)) },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 20.dp + LocalBottomInset.current)) {
-            Icon(Icons.Filled.Add, stringResource(R.string.start_free))
-        }
+        // m3 ExtendedFAB clears its text semantics -> name set on the button itself
+        val label = stringResource(R.string.start_free)
+        if (active == null) ExtendedFloatingActionButton(onClick = { open(store.start(freeName)) },
+            icon = { Icon(Icons.Filled.Add, null) }, text = { Text(label) },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(start = 20.dp, end = 20.dp, bottom = 20.dp + LocalBottomInset.current)
+                .semantics { contentDescription = label })
     }
 }
 
@@ -283,7 +297,7 @@ private fun volumeText(grams: Long) = "${(grams / 1000)} kg"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HistoryTab(store: GymStore, exercises: List<Exercise>, version: Int, open: (Long) -> Unit) {
+private fun HistoryTab(store: GymStore, exercises: List<Exercise>, version: Int, open: (Long) -> Unit, goTrain: () -> Unit) {
     val context = LocalContext.current
     val history = remember(version) { store.history() }
     val format = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
@@ -302,7 +316,9 @@ TopAppBar(title = { Text(stringResource(R.string.tab_history)) }, actions = {
         }, colors = TopAppBarDefaults.topAppBarColors(containerColor = ClearBar, scrolledContainerColor = ClearBar))
 }) { glass ->
         LazyColumn(contentPadding = glass.plus(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (history.isEmpty()) item { Hint(stringResource(R.string.no_history)) }
+            if (history.isEmpty()) item {
+                EmptyState(Icons.Filled.History, stringResource(R.string.no_history), stringResource(R.string.go_train), onAction = goTrain)
+            }
             items(history, key = { it.id }) { w ->
                 ListCard(w.name, listOf(w.day.format(format), pluralStringResource(R.plurals.sets_count, w.sets.size, w.sets.size),
                     volumeText(Gym.volume(w.sets))).joinToString(" · "), muscleColor(w.sets.firstOrNull()?.let { muscles[it.exerciseId] }), { open(w.id) })
@@ -363,8 +379,10 @@ private fun ExercisesTab(store: GymStore, exercises: List<Exercise>, open: (Long
     var search by remember { mutableStateOf("") }
     var muscle by remember { mutableStateOf<Muscle?>(null) }
     var adding by remember { mutableStateOf(false) }
+    // grouped by muscle: header once, cards one line -> more per screen
     val shown = exercises.filter { muscle == null || it.muscle == muscle }.map { it to it.title(context) }
         .filter { it.second.contains(search.trim(), ignoreCase = true) }.sortedBy { it.second.lowercase() }
+        .groupBy { it.first.muscle }.toSortedMap(compareBy { it.ordinal })
     Box(Modifier.fillMaxSize()) {
         GlassScreen(bar = {
 TopAppBar(title = { Text(stringResource(R.string.tab_exercises)) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = ClearBar, scrolledContainerColor = ClearBar))
@@ -373,23 +391,29 @@ TopAppBar(title = { Text(stringResource(R.string.tab_exercises)) }, colors = Top
                 item {
                     OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), singleLine = true,
                         placeholder = { Text(stringResource(R.string.search)) })
-                    MuscleChips(muscle) { muscle = it }
+                    MuscleChips(muscle, bleed = true) { muscle = it }
                 }
-                items(shown, key = { it.first.id }) { (e, name) ->
-                    ListCard(name, stringResource(muscleName(e.muscle)), muscleColor(e.muscle), { open(e.id) })
+                for ((m, list) in shown) {
+                    item(key = "h${m.name}") { SectionTitle(stringResource(muscleName(m))) }
+                    items(list, key = { it.first.id }) { (e, name) ->
+                        ListCard(name, null, muscleColor(e.muscle), { open(e.id) })
+                    }
                 }
             }
         }
-        FloatingActionButton(onClick = { adding = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 20.dp + LocalBottomInset.current)) {
-            Icon(Icons.Filled.Add, stringResource(R.string.new_exercise))
-        }
+        val label = stringResource(R.string.new_exercise)
+        ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Filled.Add, null) },
+            text = { Text(label) },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(start = 20.dp, end = 20.dp, bottom = 20.dp + LocalBottomInset.current)
+                .semantics { contentDescription = label })
     }
     if (adding) NewExerciseDialog({ adding = false }) { name, m, kind -> store.addExercise(name, m, kind); adding = false }
 }
 
 @Composable
-private fun MuscleChips(selected: Muscle?, pick: (Muscle?) -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+private fun MuscleChips(selected: Muscle?, bleed: Boolean = false, pick: (Muscle?) -> Unit) {
+    val edge = if (bleed) 16.dp else 0.dp  // bled row: first chip still lines up w/ cards
+    Row((if (bleed) Modifier.bleed(edge) else Modifier).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = edge, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(selected == null, { pick(null) }, { Text(stringResource(R.string.all)) })
         for (m in Muscle.entries) FilterChip(selected == m, { pick(m) }, { Text(stringResource(muscleName(m))) })
     }
@@ -496,11 +520,16 @@ private fun RoutineScreen(store: GymStore, existing: Routine?, exercises: List<E
             IconButton(onClick = close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
         }, actions = {
             if (existing != null) IconButton(onClick = { store.deleteRoutine(existing.id); close() }) { Icon(Icons.Filled.Delete, stringResource(R.string.delete)) }
-            TextButton(enabled = name.isNotBlank() && items.isNotEmpty(), onClick = { store.saveRoutine(existing?.id, name, items.toList()); close() }) { Text(stringResource(R.string.save)) }
+            // filled Save: disabled state still readable on dark; reason shown under name field
+            Button(enabled = name.isNotBlank() && items.isNotEmpty(), onClick = { store.saveRoutine(existing?.id, name, items.toList()); close() },
+                modifier = Modifier.padding(end = 8.dp)) { Text(stringResource(R.string.save)) }
         })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.name)) },
                 placeholder = { Text(stringResource(R.string.routine_hint)) }, singleLine = true)
+            if (name.isBlank() || items.isEmpty()) Hint(stringResource(R.string.routine_needs), strong = true)
+            if (items.isEmpty()) EmptyState(Icons.Filled.FitnessCenter, stringResource(R.string.routine_empty),
+                stringResource(R.string.add_exercise)) { picking = true }
             items.forEachIndexed { i, item ->
                 val exercise = exercises.firstOrNull { it.id == item.exerciseId }
                 val target = when (exercise?.kind) {
@@ -521,7 +550,9 @@ private fun RoutineScreen(store: GymStore, existing: Routine?, exercises: List<E
                     }
                 }
             }
-            FilledTonalButton(onClick = { picking = true }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.add_exercise)) }
+            if (items.isNotEmpty()) FilledTonalButton(onClick = { picking = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.add_exercise))
+            }
         }
     }
     if (picking) ExercisePicker(store, exercises, { picking = false }) { id ->
