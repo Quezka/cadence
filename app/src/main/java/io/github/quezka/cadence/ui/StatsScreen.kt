@@ -27,6 +27,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ShowChart
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -76,7 +78,7 @@ import java.time.format.FormatStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StatsTab(store: GymStore, exercises: List<Exercise>, version: Int) {
+fun StatsTab(store: GymStore, exercises: List<Exercise>, version: Int, goTrain: () -> Unit) {
     val context = LocalContext.current
     val today = LocalDate.now()
     val history = remember(version) { store.history(100_000) }
@@ -96,7 +98,9 @@ TopAppBar(title = { Text(stringResource(R.string.tab_stats)) }, colors = TopAppB
             }
         }
         item { BodyPanel(store, version) }
-        if (history.isEmpty()) item { Hint(stringResource(R.string.stats_empty)) } else {
+        if (history.isEmpty()) item {
+            EmptyState(Icons.AutoMirrored.Filled.ShowChart, stringResource(R.string.stats_empty), stringResource(R.string.go_train), onAction = goTrain)
+        } else {
             item {
                 Panel(stringResource(R.string.volume_weeks)) {
                     WeekBars(volume)
@@ -106,7 +110,7 @@ TopAppBar(title = { Text(stringResource(R.string.tab_stats)) }, colors = TopAppB
                 Panel(stringResource(R.string.muscles_week)) {
                     val top = byMuscle.first().second.coerceAtLeast(1)
                     for ((muscle, sets) in byMuscle) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(muscleName(muscle)), Modifier.width(96.dp), style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(muscleName(muscle)), Modifier.width(104.dp), style = MaterialTheme.typography.bodyLarge)
                         Box(Modifier.weight(1f).height(12.dp)) {
                             Box(Modifier.fillMaxWidth(sets.toFloat() / top).fillMaxHeight()
                                 .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(6.dp)))
@@ -117,9 +121,12 @@ TopAppBar(title = { Text(stringResource(R.string.tab_stats)) }, colors = TopAppB
             }
             if (bests.isNotEmpty()) item {
                 Panel(stringResource(R.string.bests)) {
-                    for ((id, best) in bests) Row {
-                        Text(names[id]?.title(context).orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                        Text("${Gym.showEstimate(best)} kg", fontWeight = FontWeight.Bold)
+                    bests.forEachIndexed { i, (id, best) ->
+                        if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(names[id]?.title(context).orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                            Text("${Gym.showEstimate(best)} kg", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
+                        }
                     }
                     Hint(stringResource(R.string.best_estimate_hint))
                 }
@@ -129,12 +136,24 @@ TopAppBar(title = { Text(stringResource(R.string.tab_stats)) }, colors = TopAppB
     }
 }
 
+/** Week volume in kg, short: `850`, `12.4k`. */
+private fun shortKg(grams: Long): String {
+    val kg = grams / 1000
+    return if (kg < 1000) kg.toString() else "%.1fk".format(kg / 1000.0)
+}
+
 @Composable
-private fun WeekBars(weeks: List<Pair<LocalDate, Long>>) {
+fun WeekBars(weeks: List<Pair<LocalDate, Long>>) {
     val color = MaterialTheme.colorScheme.primary
     val empty = MaterialTheme.colorScheme.surfaceVariant
     val top = weeks.maxOf { it.second }.coerceAtLeast(1)
+    val month = remember { DateTimeFormatter.ofPattern("MMM") }
     Column {
+        // value over each bar <- height alone says nothing
+        Row(Modifier.fillMaxWidth()) {
+            for ((_, g) in weeks) Text(if (g > 0) shortKg(g) else "", Modifier.weight(1f), textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
         Canvas(Modifier.fillMaxWidth().height(120.dp)) {
             val slot = size.width / weeks.size
             weeks.forEachIndexed { i, (_, kg) ->
@@ -144,8 +163,12 @@ private fun WeekBars(weeks: List<Pair<LocalDate, Long>>) {
             }
         }
         Row(Modifier.fillMaxWidth()) {
-            for ((week, _) in weeks) Text(week.dayOfMonth.toString(), Modifier.weight(1f), textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // month name on 1st bar + where month changes
+            weeks.forEachIndexed { i, (week, _) ->
+                val newMonth = i == 0 || weeks[i - 1].first.month != week.month
+                Text(if (newMonth) week.format(month) + "\n" + week.dayOfMonth else "\n" + week.dayOfMonth, Modifier.weight(1f),
+                    textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, maxLines = 2)
+            }
         }
     }
 }
@@ -166,13 +189,18 @@ private fun BodyPanel(store: GymStore, version: Int) {
                 LineChart(log)
             }
         }
+        // Add always enabled (pale disabled = looks missing); bad input -> field error on tap
+        var wrong by remember { mutableStateOf(false) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(text, { text = it }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.body_hint)) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-            FilledTonalButton(onClick = { store.logBody(LocalDate.now(), grams!!); text = "" }, enabled = grams != null) {
+            OutlinedTextField(text, { text = it; wrong = false }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.body_hint)) },
+                isError = wrong, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+            FilledTonalButton(onClick = {
+                if (grams == null) wrong = true else { store.logBody(LocalDate.now(), grams); text = "" }
+            }, Modifier.padding(top = 8.dp).height(56.dp)) {
                 Text(stringResource(R.string.add))
             }
         }
+        if (wrong) Text(stringResource(R.string.body_wrong), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
     }
 }
 

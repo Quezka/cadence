@@ -78,6 +78,8 @@ class GymStore(context: Context, fileName: String? = "cadence.db", private val n
     /** Goes up on every change, so screens know to look again. */
     val version: StateFlow<Int> = _version
     private fun changed() { _version.value++ }
+    /** Same clock as `started`/`finished` -> elapsed time on screen matches (tests use a fake one). */
+    fun clockSeconds(): Long = now()
 
     private inline fun <T> Cursor.all(row: Cursor.() -> T): List<T> = use { c ->
         buildList { while (c.moveToNext()) add(c.row()) }

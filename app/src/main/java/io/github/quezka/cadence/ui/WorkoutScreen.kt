@@ -74,6 +74,18 @@ import io.github.quezka.cadence.domain.ExerciseKind
 import io.github.quezka.cadence.domain.Gym
 import io.github.quezka.cadence.domain.WorkoutSet
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.ui.text.style.TextAlign
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import kotlinx.coroutines.launch
 
 /** The rest is over: a buzz, and a notification in case the phone is in a pocket. */
@@ -92,7 +104,8 @@ fun WorkoutScreen(store: GymStore, workoutId: Long, exercises: List<Exercise>, v
     // These survive turning the phone: the rest doesn't stop because the screen rotated.
     var restUntil by rememberSaveable { mutableLongStateOf(0L) }
     var restLength by rememberSaveable { mutableLongStateOf(90L) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }  // rest timer: wall clock, like RestAlarm
+    var storeNow by remember { mutableLongStateOf(store.clockSeconds()) }  // elapsed: store clock, like `started`
     val leaveEdit = { store.finish(workoutId); close() }  // a set added and left unticked isn't kept
     // removing a set or an exercise: gone at once, with Undo (no "are you sure?")
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
@@ -109,6 +122,7 @@ fun WorkoutScreen(store: GymStore, workoutId: Long, exercises: List<Exercise>, v
         while (true) {
             val next = System.currentTimeMillis() / 1000
             now = next
+            storeNow = store.clockSeconds()
             delay(1000)
         }
     }
@@ -127,7 +141,9 @@ fun WorkoutScreen(store: GymStore, workoutId: Long, exercises: List<Exercise>, v
         TopAppBar(title = {
             Column {
                 Text(workout.name, maxLines = 1)
-                if (!editing) Text(clock((now - workout.started).coerceAtLeast(0)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val elapsed = (storeNow - workout.started).coerceAtLeast(0)
+                if (!editing) Text(if (elapsed < DAY_SECONDS) clock(elapsed)
+                    else stringResource(R.string.started_on, workout.day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }, navigationIcon = {
             IconButton(onClick = { if (editing) leaveEdit() else close() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
@@ -146,7 +162,8 @@ fun WorkoutScreen(store: GymStore, workoutId: Long, exercises: List<Exercise>, v
        }
       }) { glass ->
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(glass).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (workout.sets.isEmpty()) Hint(stringResource(R.string.workout_empty))
+            if (workout.sets.isEmpty()) EmptyState(Icons.Filled.FitnessCenter, stringResource(R.string.workout_empty),
+                stringResource(R.string.add_exercise)) { picking = true }
             for ((exerciseId, sets) in workout.sets.groupBy { it.exerciseId }) {
                 val exercise = exercises.firstOrNull { it.id == exerciseId } ?: continue
                 ExerciseCard(store, workoutId, exercise, sets, undo) {
@@ -157,7 +174,9 @@ fun WorkoutScreen(store: GymStore, workoutId: Long, exercises: List<Exercise>, v
                     }
                 }
             }
-            FilledTonalButton(onClick = { picking = true }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.add_exercise)) }
+            if (workout.sets.isNotEmpty()) FilledTonalButton(onClick = { picking = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.add_exercise))
+            }
             var note by remember(workoutId) { mutableStateOf(workout.note) }
             OutlinedTextField(note, { note = it; store.setNote(workoutId, it) }, Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.note)) }, placeholder = { Text(stringResource(R.string.note_hint)) })
@@ -228,21 +247,31 @@ private fun ExerciseCard(store: GymStore, workoutId: Long, exercise: Exercise, s
     val suggest = if (exercise.kind == ExerciseKind.WEIGHT) Gym.nextWeight(last, target) else null
     val lastTop = last.filter { it.done }.maxOfOrNull { it.grams } ?: 0
     var plates by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(exercise.title(context), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            IconButton(onClick = {
-                val gone = store.removeExerciseFromWorkout(workoutId, exercise.id)
-                undo(context.getString(R.string.exercise_removed)) { store.restoreSets(gone) }
-            }) {
-                Icon(Icons.Filled.Delete, stringResource(R.string.remove_exercise))
+            // remove in overflow menu <- bare bin next to title = loud + mis-tap risk
+            Box {
+                IconButton(onClick = { menu = true }) {
+                    Icon(Icons.Filled.MoreVert, stringResource(R.string.more_options), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.remove_exercise)) },
+                        leadingIcon = { Icon(Icons.Filled.Delete, null) },
+                        onClick = {
+                            menu = false
+                            val gone = store.removeExerciseFromWorkout(workoutId, exercise.id)
+                            undo(context.getString(R.string.exercise_removed)) { store.restoreSets(gone) }
+                        })
+                }
             }
         }
         if (suggest != null && suggest > 0) Hint(stringResource(if (suggest > lastTop) R.string.try_more else R.string.try_same,
-            Gym.showKg(suggest), target))
+            Gym.showKg(suggest), target), strong = true)
         sets.sortedBy { it.position }.forEachIndexed { i, s -> SetRow(store, i + 1, s, exercise.kind, last.getOrNull(i), undo, rest) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = {
+            TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = {
                 val previous = sets.maxByOrNull { it.position }
                 store.addSet(workoutId, exercise.id, previous?.grams ?: 0, previous?.reps ?: 8, previous?.seconds ?: 0, previous?.meters ?: 0)
             }) { Text(stringResource(R.string.add_set)) }
@@ -316,13 +345,32 @@ private fun WeightFields(store: GymStore, number: Int, set: WorkoutSet, last: Wo
         reps = next.toString()
         if (grams != null) store.updateSet(set.id, grams, next, set.done)
     }
+    // two steppers [-] value [+] : 48dp targets, gap between - and + <- poor sight, gloves
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Stepper("${Gym.showKg(Gym.STEP_GRAMS)} kg", stringResource(R.string.kg_minus), stringResource(R.string.kg_plus),
+            Modifier.weight(1f), { step(-Gym.STEP_GRAMS) }) { step(Gym.STEP_GRAMS) }
+        Stepper(stringResource(R.string.one_rep), stringResource(R.string.reps_minus), stringResource(R.string.reps_plus),
+            Modifier.weight(1f), { repsBy(-1) }) { repsBy(1) }
+    }
+    SetFooter(store, set, last?.let { stringResource(R.string.last_short, shortSet(it, ExerciseKind.WEIGHT)) }, undo)
+}
+
+@Composable
+private fun Stepper(label: String, minus: String, plus: String, modifier: Modifier, down: () -> Unit, up: () -> Unit) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        FilledTonalIconButton(onClick = down, Modifier.size(48.dp)) { Icon(Icons.Filled.Remove, minus) }
+        Text(label, Modifier.weight(1f).padding(horizontal = 4.dp), style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        FilledTonalIconButton(onClick = up, Modifier.size(48.dp)) { Icon(Icons.Filled.Add, plus) }
+    }
+}
+
+/** Last time's set (own line, never squeezed) + remove. */
+@Composable
+private fun SetFooter(store: GymStore, set: WorkoutSet, last: String?, undo: (String, () -> Unit) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = { step(-Gym.STEP_GRAMS) }) { Text("−2.5") }
-        TextButton(onClick = { step(Gym.STEP_GRAMS) }) { Text("+2.5") }
-        TextButton(onClick = { repsBy(-1) }) { Text(stringResource(R.string.reps_minus)) }
-        TextButton(onClick = { repsBy(1) }) { Text(stringResource(R.string.reps_plus)) }
-        Spacer(Modifier.weight(1f))
-        last?.let { Hint(stringResource(R.string.last_short, shortSet(it, ExerciseKind.WEIGHT))) }
+        Box(Modifier.weight(1f).padding(start = 28.dp)) { last?.let { Hint(it) } }
         RemoveSet(store, set, undo)
     }
 }
@@ -350,11 +398,7 @@ private fun TimedFields(store: GymStore, number: Int, set: WorkoutSet, last: Wor
             if (on) rest()
         }
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Spacer(Modifier.weight(1f))
-        last?.let { Hint(stringResource(R.string.last_short, shortSet(it, if (cardio) ExerciseKind.CARDIO else ExerciseKind.TIME))) }
-        RemoveSet(store, set, undo)
-    }
+    SetFooter(store, set, last?.let { stringResource(R.string.last_short, shortSet(it, if (cardio) ExerciseKind.CARDIO else ExerciseKind.TIME)) }, undo)
 }
 
 @Composable
@@ -367,5 +411,5 @@ private fun RemoveSet(store: GymStore, set: WorkoutSet, undo: (String, () -> Uni
     val context = LocalContext.current
     IconButton(onClick = {
         store.deleteSet(set.id)?.let { gone -> undo(context.getString(R.string.set_removed)) { store.restoreSets(listOf(gone)) } }
-    }) { Icon(Icons.Filled.Close, stringResource(R.string.delete)) }
+    }) { Icon(Icons.Filled.Close, stringResource(R.string.delete), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
