@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.10.0] - 2026-12-14
+
+- **A fresh look for every screen:** bigger, higher-contrast text and hints, and bigger buttons.
+- **Workout:** each set row has room to breathe, with two big +/- steppers and last time's set underneath; removing an exercise moved to the menu; the workout timer shows the start date after a day instead of a huge count.
+- **Train:** a labelled Start a workout button, and your weekly volume chart under the routines.
+- **Empty pages help you start:** an empty workout, history, stats or routine list says what goes there and offers the button to add the first one.
+- **Stats:** values and month names on the weekly bars, clearer best lifts, and adding your body weight tells you when the number is wrong.
+- **Exercises** are grouped by muscle, and a routine's Save button says why it can't save yet.
+
 ## [0.9.0] - 2026-11-16
 
 - **The rest timer works with the screen off:** a countdown sits in the notification shade while you rest, and the buzz comes on time even if you've switched to another app.
